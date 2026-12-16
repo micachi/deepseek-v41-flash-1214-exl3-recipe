@@ -42,7 +42,44 @@ Huge thanks to **jayleaton** for pioneering the `flash17` 2.8 bpw layout and mak
 - `scripts/quant_worker_s2.py` — Spark-2 TCP worker over 200GbE.
 - `scripts/quant_worker_4070ti.py` — Optional 3rd-GPU auxiliary worker (reverse-connects to Spark-1, compact MXFP4 + lower-triangle Hessian wire format, 2-pipeline double-buffered prefetch/compute).
 
+## Quick Start: Download Pre-Quantized Pack (Serving Only)
+
+If you only want to serve the finished EXL3 `2.8003 bpw` pack on 2 × DGX Spark without re-running quantization:
+
+```bash
+# 1. Download the pre-quantized EXL3 2.8 bpw pack (~204 GB) and verify checksums
+hf download micachi/DeepSeek-V4.1-Flash-1214-EXL3-2.8bpw --local-dir /srv/models/flash1214
+(cd /srv/models/flash1214 && sha256sum -c SHA256SUMS)
+
+# 2. Download only the two 1214 Engram table shards (~95 GiB each) + metadata
+#    (no need to download the full 475 GiB base checkpoint)
+hf download deepseek-ai/DeepSeek-V4.1-Flash-1214 \
+  --revision 8108c1f477ea07125394e8be834696f6f9b13cfe \
+  config.json model.safetensors.index.json \
+  model-00047-of-00048.safetensors model-00048-of-00048.safetensors \
+  --local-dir /srv/models/dsv41-1214-src
+```
+
+Then clone [jayleaton/deepseek-v41-tensorfold-spark](https://github.com/jayleaton/deepseek-v41-tensorfold-spark), run **Step 2 (Pack the 1214 Engram Shards)**, and jump directly to **Step 5 (Serve on 2 × DGX Spark)**.
+
 ## Reproduction Steps
+
+### 0. Download Base Checkpoint & Reference Prerequisites
+
+None of the quantization scripts download the base weights automatically (only `scripts/build_calib_v4.py` automatically fetches calibration datasets from Hugging Face Datasets). Prepare the three inputs on Spark-1 first:
+
+```bash
+# 1. Clone jayleaton's reference forward & TensorFold Spark serving repo
+git clone https://github.com/jayleaton/deepseek-v41-tensorfold-spark.git /flash17-native
+
+# 2. Download the full DeepSeek-V4.1-Flash-1214 base checkpoint (85 files, 475.26 GiB)
+hf download deepseek-ai/DeepSeek-V4.1-Flash-1214 \
+  --revision 8108c1f477ea07125394e8be834696f6f9b13cfe \
+  --local-dir /srv/models/dsv41-1214-src
+
+# 3. Download jayleaton's flash17 pack (used by scripts/extract_flash17_plan.py to extract flash17_plan.json)
+hf download jayleaton/DeepSeek-V4.1-Flash-1017-EXL3-2.8bpw --local-dir /srv/models/flash17
+```
 
 ### 1. Build the Quantizer Container (Spark-1 & Spark-2)
 
