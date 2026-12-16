@@ -1,6 +1,6 @@
-![DeepSeek-V4.1-Flash-1214 EXL3 2.8 bpw Quantization Recipe](assets/banner.jpg)
-
 # DeepSeek-V4.1-Flash-1214 EXL3 2.8 bpw Quantization Recipe
+
+![DeepSeek-V4.1-Flash-1214 EXL3 2.8 bpw Quantization Recipe](assets/banner.jpg)
 
 Reproducible layer-major EXL3 (`2.8003 bpw`, `dsq-1` format) quantization recipe for
 **[deepseek-ai/DeepSeek-V4.1-Flash-1214](https://huggingface.co/deepseek-ai/DeepSeek-V4.1-Flash-1214)**
