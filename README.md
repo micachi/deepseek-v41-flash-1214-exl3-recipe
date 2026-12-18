@@ -145,6 +145,32 @@ python scripts/quant_worker_4070ti.py --server <spark1-ip>:29601 --stop-at "" --
    ```
 4. Point `MODEL_DIR`, `ENGRAM_DIR`, and `ASSETS_DIR` in `prod-zig.env` to the 1214 directories (with `TF_DSV41_BIAS_VL=/model` and `TF_DSV41_POOL_TOKENS=2100000`), and boot with `scripts/run-zig.sh` from `jayleaton/deepseek-v41-tensorfold-spark`.
 
+### 6. Recommended Lossless Serving & Host Optimizations (2 × DGX Spark)
+
+All settings below are **100% SHA-256 bit-exact** (zero quality degradation) and verified on 2 × DGX Spark (GB10, 200GbE RoCE):
+
+1. **Prefill L2 Residency & RoCE Exchange Overlap (`prod-zig.env` on both nodes):**
+   ```bash
+   # Keep 4K prefill mhc_pf boundary buffers (~7.5 MB) inside GB10's 24 MB L2 cache (+2–4% prefill)
+   TF_DSV41_MHC_SITE_ROWS=256
+
+   # Overlap each prefill layer's two RoCE exchanges in 2 row pieces on the side stream (+3.3–3.8% 40K–80K prefill)
+   TF_DSV41_PF_OVERLAP=2
+   TF_DSV41_PF_OVERLAP_SITE=1
+   ```
+2. **NVMe Low-Latency Tuning for Engram Shards (both Sparks):**
+   Disabling NVMe APST, locking Power State 0, and setting PCIe ASPM to `performance` eliminates 11–46 ms SSD wakeup latency spikes on Engram reads (`150 ms` idle-gap cold read `10.21 ms → 1.26 ms`, 8.1× faster; `engram-probe` depth-1 p99 `782 µs → 395 µs`, max `1,536 µs → 414 µs`):
+   ```bash
+   sudo nvme set-feature /dev/nvme0 -f 0x0c -v 0   # Disable APST
+   sudo nvme set-feature /dev/nvme0 -f 0x02 -v 0   # Lock PS0
+   echo performance | sudo tee /sys/module/pcie_aspm/parameters/policy
+   ```
+   *(Install a oneshot `systemd` unit to persist across reboots.)*
+3. **Recommended Upstream TensorFold `main` Commits:**
+   Building TensorFold from recent `ashhart/TensorFold` `main` includes two verified lossless speedups for GB10 TP = 2:
+   - **EXL3 L2 eviction hints** (`48d5318d`, PR `#8050`): keeps reused activations in L2 during decode trellis reads.
+   - **Bit-exact GPU Split Gumbel-Max for `top_p = 1.0` sampling** (`c79ffc9b`, PR `#9805` / `#9937`): eliminates the CPU full-vocab fallback when OpenAI clients omit `top_p` (`+54%–+107%` decode speedup, 100% SHA-256 exact).
+
 ## Measured Results (2 × DGX Spark, TP = 2)
 
 Quantization fidelity highlights:
@@ -173,6 +199,15 @@ Multi-turn session suite (`~12K` codebase + tool outputs + mid-history LCP edit)
 - `t2_append`: TTFT `1.246–1.425 s`, decode `69.4–73.6 tok/s`
 - `t3_append`: TTFT `1.010–1.058 s`, decode `61.5–69.0 tok/s`
 - `t4_lcp_edit`: TTFT `1.195–1.233 s`, decode `81.1–92.0 tok/s`
+
+Long-context prefill throughput (with `TF_DSV41_MHC_SITE_ROWS=256`, `TF_DSV41_PF_OVERLAP=2`, `TF_DSV41_PF_OVERLAP_SITE=1`, and NVMe low-latency tuning; 100% SHA-256 bit-exact):
+
+| Prompt size | Wall time | Prefill throughput |
+| ---: | ---: | ---: |
+| 4,578 tokens (`~4K`) | `2.03 s` | **2,254 tok/s** |
+| 18,210 tokens (`~16K`) | `7.03 s` | **2,592 tok/s** |
+| 45,474 tokens (`~40K`) | `17.35 s` | **2,620 tok/s** |
+| 90,914 tokens (`~80K`) | `35.34 s` | **2,573 tok/s** |
 
 ## License
 
